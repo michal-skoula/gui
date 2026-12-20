@@ -16,8 +16,11 @@ if ! xcrun actool --version >/dev/null 2>&1; then
   exit 1
 fi
 
-# Without a Developer ID certificate the build gets an ad-hoc signature (electron-builder.yml).
-export CSC_IDENTITY_AUTO_DISCOVERY="${CSC_IDENTITY_AUTO_DISCOVERY:-false}"
+# Default to an ad-hoc signature when no signing credentials are provided (electron-builder.yml).
+# Keep auto-discovery enabled when CSC_LINK or CSC_NAME is set so electron-builder signs with it.
+if [ -z "${CSC_LINK:-}" ] && [ -z "${CSC_NAME:-}" ]; then
+  export CSC_IDENTITY_AUTO_DISCOVERY="${CSC_IDENTITY_AUTO_DISCOVERY:-false}"
+fi
 bun run build
 # Ignore electron-builder's Node shebang: its ESM dependencies must not use an older
 # Node from the user's shell (for example, a Conda environment).
