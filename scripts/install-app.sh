@@ -11,9 +11,20 @@ if [ -z "${DEVELOPER_DIR:-}" ] && ! xcrun --find actool >/dev/null 2>&1; then
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
   fi
 fi
-if ! xcrun actool --version >/dev/null 2>&1; then
-  echo "Packaging requires Xcode 26+ with a working actool. Set DEVELOPER_DIR to its Contents/Developer directory." >&2
-  exit 1
+# build/icon.icon (Icon Composer) needs Xcode 26+ actool. Fall back to the static PNG
+# icon when actool is missing or older so local installs work without full Xcode 26.
+icon_flag=""
+actool_major=""
+if actool_out=$(xcrun actool --version --output-format human-readable-text 2>/dev/null); then
+  actool_major=$(printf '%s\n' "$actool_out" | awk '
+    /short-bundle-version:/ { sub(/.*short-bundle-version:[ \t]*/, ""); sub(/[^0-9].*/, ""); print; exit }
+    /<key>short-bundle-version<\/key>/ { want=1; next }
+    want && /<string>/ { sub(/.*<string>/, ""); sub(/[^0-9].*/, ""); print; exit }
+  ')
+fi
+if [ -z "$actool_major" ] || [ "$actool_major" -lt 26 ] 2>/dev/null; then
+  echo "Xcode 26+ actool not found; building with build/linux-icon.png instead of build/icon.icon." >&2
+  icon_flag="-c.mac.icon=build/linux-icon.png"
 fi
 
 # Without a Developer ID certificate the build gets an ad-hoc signature (electron-builder.yml).
@@ -21,7 +32,11 @@ export CSC_IDENTITY_AUTO_DISCOVERY="${CSC_IDENTITY_AUTO_DISCOVERY:-false}"
 bun run build
 # Ignore electron-builder's Node shebang: its ESM dependencies must not use an older
 # Node from the user's shell (for example, a Conda environment).
-bunx --bun electron-builder --mac --dir
+if [ -n "$icon_flag" ]; then
+  bunx --bun electron-builder --mac --dir "$icon_flag"
+else
+  bunx --bun electron-builder --mac --dir
+fi
 
 app=release/mac-arm64/Gui.app
 target=/Applications/Gui.app
